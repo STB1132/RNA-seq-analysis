@@ -1,5 +1,4 @@
 # RNA-seq-analysis
-# RNA-Seq Analysis Pipeline
 
 This repository contains a **Nextflow pipeline** to analyze RNA-Seq data from SRA samples.  
 The pipeline performs the following steps:
