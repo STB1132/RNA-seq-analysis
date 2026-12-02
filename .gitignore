@@ -1,0 +1,114 @@
+# ----------------------------
+# Nextflow
+# ----------------------------
+.nextflow/
+.nextflow*
+work/
+.cache/
+tmp/
+trace.txt
+timeline.html
+report.html
+dag.html
+*.trace
+*.log
+
+# ----------------------------
+# Results
+# ----------------------------
+results/
+output/
+out/
+
+# ----------------------------
+# Reference genomes & indices
+# ----------------------------
+genome/
+reference/
+references/
+hisat2_index/
+star_index/
+salmon_index/
+kallisto_index/
+*.fa
+*.fasta
+*.fna
+*.fa.gz
+*.fasta.gz
+*.gtf
+*.gtf.gz
+*.gff
+*.gff3
+
+# ----------------------------
+# Sequencing data
+# ----------------------------
+data/
+*.fastq
+*.fastq.gz
+*.fq
+*.fq.gz
+*.bam
+*.bai
+*.sam
+*.cram
+*.crai
+*.vcf
+*.vcf.gz
+*.bcf
+
+# ----------------------------
+# Temporary files
+# ----------------------------
+*.tmp
+*.temp
+*.swp
+*.DS_Store
+Thumbs.db
+
+# ----------------------------
+# Python
+# ----------------------------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# ----------------------------
+# R
+# ----------------------------
+.Rhistory
+.RData
+.Rproj.user/
+
+# ----------------------------
+# IDEs
+# ----------------------------
+.vscode/
+.idea/
+
+# ----------------------------
+# macOS
+# ----------------------------
+.DS_Store
+
+# ----------------------------
+# Docker
+# ----------------------------
+docker-compose.override.yml
+
+# ----------------------------
+# AWS / credentials
+# ----------------------------
+.aws/
+*.pem
+*.key
+.env
+.env.*
+
+# ----------------------------
+# Keep empty directories
+# ----------------------------
+!.gitkeep

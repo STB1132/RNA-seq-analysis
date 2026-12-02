@@ -4,13 +4,12 @@
 nextflow.enable.dsl=2
 
 
-params.samples = "/Users/stb1132/Desktop/RNA-seq-analysis/samples.tsv"
+params.samples = "${projectDir}/samples.tsv"
+
 params.genome  = "GRCh38"
 params.gtf     = "https://ftp.ensembl.org/pub/release-112/gtf/homo_sapiens/Homo_sapiens.GRCh38.112.gtf.gz"
-params.fasta   = "https://ftp.ensembl.org/pub/release-112/fasta/homo_sapiens/dna/Homo_sapiens.GRCh38.dna.primary_assembly.fa.gz" 
-params.fasta_gz_local = "${projectDir}/references/Homo_sapiens.GRCh38.dna.primary_assembly.fa.gz"
-params.fasta_local = "${projectDir}/references/Homo_sapiens.GRCh38.dna.primary_assembly.fa"
-params.index_dir = "s3://genome-idx/hisat/grch38_genome.tar.gz"
+params.index_dir = "s3://cnv-call-bucket-test/references/grch38_genome.tar.gz"
+params.bin_dir = "${projectDir}/bin"
 
 
 process PREPARE_HISAT2_INDEX {
@@ -53,7 +52,7 @@ process FASTQC {
     tag "$sample_id"
 
     container "quay.io/biocontainers/fastqc:0.12.1--hdfd78af_0"
-    publishDir "results/fastqc", mode: 'copy'
+    publishDir "s3://cnv-call-bucket-test/results/fastqc", mode: 'copy'
 
     input:
     tuple val(sample_id), val(condition), path(read1), path(read2)
@@ -72,7 +71,7 @@ process ALIGN_HISAT2 {
 
     container "nanozoo/hisat2:2.2.1.commit7e01700--5e923e8"
 
-    publishDir "results/bam", mode: 'copy'
+    publishDir "s3://cnv-call-bucket-test/results/bam", mode: 'copy'
 
     input:
     tuple val(sample_id), val(condition), path(read1), path(read2)
@@ -95,6 +94,90 @@ process ALIGN_HISAT2 {
     """
 }
 
+process DOWNLOAD_GTF {
+
+    container 'ubuntu:22.04'
+
+    output:
+    path 'Homo_sapiens.GRCh38.112.gtf.gz', emit: gtf
+
+    script:
+    """
+    apt-get update
+    apt-get install -y wget
+    wget -q \
+      https://ftp.ensembl.org/pub/release-112/gtf/homo_sapiens/Homo_sapiens.GRCh38.112.gtf.gz \
+      -O Homo_sapiens.GRCh38.112.gtf.gz
+    """
+}
+
+
+process FEATURECOUNTS {
+    tag "$sample_id"
+
+    container "quay.io/biocontainers/subread:2.0.6--he4a0461_0"
+
+    publishDir "s3://cnv-call-bucket-test/results/counts", mode: 'copy'
+
+    input:
+    tuple val(sample_id), val(condition), path(bam)
+    path(gtf)
+
+    output:
+    tuple val(sample_id), val(condition), path("${sample_id}.counts.txt")
+
+    script:
+"""
+    featureCounts \
+        -T 4 \
+        -p \
+        --countReadPairs \
+        -B \
+        -a ${gtf} \
+        -o ${sample_id}.counts.txt \
+        ${bam}
+    """
+}
+
+
+
+process MERGE_COUNTS {
+
+    container "rocker/tidyverse:4.3.1"
+
+    publishDir "s3://cnv-call-bucket-test/results/counts", mode: 'copy'
+
+    input:
+    path(count_files)
+    path bin
+
+    output:
+    path "merged_counts.txt"
+
+    script:
+    """
+   
+    Rscript bin/merge_counts.R
+    """
+}
+
+process DESEQ2_ANALYSIS {
+
+    conda 'bioconda::bioconductor-deseq2 conda-forge::r-tidyverse'
+    publishDir "s3://cnv-call-bucket-test/results/deseq2", mode: 'copy'
+
+    input:
+    path merged_counts
+    path samples_file
+    path bin
+
+    script:
+    """
+    Rscript bin/deseq2_analysis.R \
+        ${merged_counts} \
+        ${samples_file}
+    """
+}
 
 workflow {
 
@@ -102,8 +185,9 @@ workflow {
     index_ch = Channel.fromPath(params.index_dir)
     hisat2_index = PREPARE_HISAT2_INDEX(index_ch)
 
-    reads = Channel
-        .fromPath(params.samples)
+    samples_ch = Channel.fromPath(params.samples)
+
+    reads = samples_ch
         .splitCsv(header:true, sep:'\t')
         .map { row ->
             tuple(
@@ -112,12 +196,23 @@ workflow {
                 row.path
             )
         }
-
     download_out = DOWNLOAD_SRA(reads)
 
     qc_out = FASTQC(download_out)
 
     bam_out = ALIGN_HISAT2(qc_out, hisat2_index.index_dir)
 
-    bam_out.bam.view()
+    gtf_ch = DOWNLOAD_GTF()
+
+   counts_out = FEATURECOUNTS(bam_out.bam, gtf_ch.gtf)
+
+    count_files_ch = counts_out
+        .map { sample_id, condition, count_file -> count_file }
+        .collect()
+
+    bin_ch = Channel.fromPath(params.bin_dir)
+
+    merged_out = MERGE_COUNTS(count_files_ch, bin_ch)
+
+    deseq2_out = DESEQ2_ANALYSIS(merged_out,samples_ch, bin_ch)
 }
